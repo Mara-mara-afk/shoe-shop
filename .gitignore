@@ -15,3 +15,6 @@ dist/
 config.ini
 .env
 *.log
+
+# Локальные резервные копии PostgreSQL
+/backups/

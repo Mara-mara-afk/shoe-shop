@@ -49,7 +49,52 @@
    python main.py
    ```
 
-4. Остановите сервисы командой `docker compose stop` и возобновите через `docker compose start`. Данные доступны в том же контейнере после остановки и запуска. Для PostgreSQL в этом файле Compose именованный том не настроен.
+4. Остановите сервисы командой `docker compose stop` и возобновите через `docker compose start`. Данные PostgreSQL хранятся в именованном томе `db_data`. Для переноса базы из практики № 12 используйте инструкцию ниже.
+
+## Постоянное хранение и сети
+
+Compose монтирует именованный том `db_data` в `/var/lib/postgresql/data`. Команда `docker compose stop` останавливает контейнеры. `docker compose down` удаляет контейнеры и сеть проекта, сохраняя именованный том. **При `docker compose down -v` том с данными удаляется.**
+
+### Перенос базы из практики № 12
+
+Снимите резервную копию, пока запущен контейнер со старой базой, до применения новой конфигурации Compose. Команды ниже рассчитаны на параметры по умолчанию. Если вы меняли имя базы или пользователя в `.env`, подставьте свои значения. Используйте свободное имя файла, если копия с таким именем уже существует.
+
+```powershell
+New-Item -ItemType Directory -Force backups
+docker compose exec db pg_dump -U shoe_user -d shoe_store -f /tmp/shoe_store_before_volume.sql
+docker compose cp db:/tmp/shoe_store_before_volume.sql ./backups/shoe_store_before_volume.sql
+Get-Item ./backups/shoe_store_before_volume.sql | Select-Object Name, Length
+Select-String -Path ./backups/shoe_store_before_volume.sql -Pattern '^-- PostgreSQL database dump complete$' -Quiet
+```
+
+Прежде чем отключать старый контейнер, убедитесь, что дамп имеет ненулевой размер, а проверка вернула `True`. Каталог `backups/` исключён из Git. После проверки резервной копии запустите Compose с новым томом.
+
+```powershell
+docker compose config --quiet
+docker compose down
+docker compose up --build -d
+docker compose run --rm db-check
+```
+
+Перед восстановлением проверьте, что целевая база пуста (`таблиц=0`). Если таблицы уже есть, сохраните их и выясните, какой том подключён. Восстановление выполняется одной транзакцией.
+
+```powershell
+docker compose cp ./backups/shoe_store_before_volume.sql db:/tmp/restore.sql
+docker compose exec db psql -X --single-transaction -v ON_ERROR_STOP=1 -U shoe_user -d shoe_store -f /tmp/restore.sql
+docker compose run --rm db-check
+```
+
+### Проверка доступа
+
+`db-check` обращается к `db:5432` по имени сервиса в сети `shoe-backend`. Приложение на хосте использует `localhost:5433`. Опубликованный порт привязан к `127.0.0.1`. Если меняли `POSTGRES_HOST_PORT`, укажите соответствующий порт в локальном `config.ini`.
+
+```powershell
+docker compose ps -a
+docker compose port db 5432
+docker compose run --rm db-check
+docker volume ls
+docker network ls
+```
 
 ## Структура репозитория
 - `pics/` — изображения, логотип, иконка
