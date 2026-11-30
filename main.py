@@ -14,7 +14,13 @@ def get_connection():
     config = configparser.ConfigParser()
     config.read("config.ini", encoding="utf-8")
     db = config["database"]
-    psycopg.connect(host=db["host"], port=db["port"], dbname=db["name"], user=db["user"], password=db["password"])
+    return psycopg.connect(
+        host=db["host"],
+        port=db["port"],
+        dbname=db["name"],
+        user=db["user"],
+        password=db["password"],
+    )
 
 
 
