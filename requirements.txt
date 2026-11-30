@@ -1,2 +1,2 @@
-psycopg
+psycopg[binary]
 PyQt6

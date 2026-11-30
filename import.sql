@@ -1,5 +1,3 @@
-\! chcp 65001
-
 SET client_encoding TO 'UTF8';
 
 -- 1. ОЧИЩАЕМ ВСЁ ---------------------------------------------------
@@ -12,10 +10,6 @@ TRUNCATE TABLE pvz          RESTART IDENTITY CASCADE;
 
 -- 2. ВРЕМЕННЫЕ ТАБЛИЦЫ ----------------------------------------------
 
-DROP TABLE IF EXISTS users_raw;
-DROP TABLE IF EXISTS pvz_raw;
-DROP TABLE IF EXISTS orders_raw;
-
 CREATE TEMP TABLE users_raw (
     role_ru  text,
     fio      text,
@@ -24,6 +18,7 @@ CREATE TEMP TABLE users_raw (
 );
 
 CREATE TEMP TABLE pvz_raw (
+    source_row integer GENERATED ALWAYS AS IDENTITY,
     line text
 );
 
@@ -40,7 +35,7 @@ CREATE TEMP TABLE orders_raw (
 
 -- 3. USERS ----------------------------------------------------------
 
-\copy users_raw(role_ru, fio, login, password) FROM 'C:/Users/sxnfl/PycharmProjects/PythonProject/tables/user_import.csv' WITH (FORMAT csv, DELIMITER ';', HEADER true);
+\copy users_raw(role_ru, fio, login, password) FROM 'tables/user_import.csv' WITH (FORMAT csv, DELIMITER ';', HEADER true);
 
 INSERT INTO users (fio, login, password, role)
 SELECT
@@ -59,7 +54,7 @@ DROP TABLE users_raw;
 
 -- 4. PRODUCT --------------------------------------------------------
 
-\copy product(article, name, uom, price, supplier, manufacturer, category, discount, amount, description, photo) FROM 'C:/Users/sxnfl/PycharmProjects/PythonProject/tables/Tovar.csv' WITH (FORMAT csv, DELIMITER ';', HEADER true, NULL '');
+\copy product(article, name, uom, price, supplier, manufacturer, category, discount, amount, description, photo) FROM 'tables/Tovar.csv' WITH (FORMAT csv, DELIMITER ';', HEADER true, NULL '');
 
 UPDATE product
 SET photo = 'pics/' || photo
@@ -67,11 +62,11 @@ WHERE photo IS NOT NULL AND photo <> '';
 
 -- 5. PVZ ------------------------------------------------------------
 
-\copy pvz_raw(line) FROM 'C:/Users/sxnfl/PycharmProjects/PythonProject/tables/pvz_import.csv' WITH (FORMAT csv, DELIMITER E'\t', HEADER false);
+\copy pvz_raw(line) FROM 'tables/pvz_import.csv' WITH (FORMAT csv, DELIMITER E'\t', HEADER false);
 
 INSERT INTO pvz (id_pvz, address)
 SELECT
-    row_number() OVER (ORDER BY (SELECT 1)) AS id_pvz,   -- ID: 1,2,3...
+    source_row AS id_pvz,                                  -- номер строки в CSV
     trim(line)                               AS address  -- ВЕСЬ адрес с индексом
 FROM pvz_raw;
 
@@ -79,7 +74,7 @@ DROP TABLE pvz_raw;
 
 -- 6. ORDERS ---------------------------------------------------------
 
-\copy orders_raw(order_no, article, order_date, delivery_date, pvz_num, client_fio, pickup_code, status) FROM 'C:/Users/sxnfl/PycharmProjects/PythonProject/tables/zakaz_import.csv' WITH (FORMAT csv, DELIMITER ';', HEADER true);
+\copy orders_raw(order_no, article, order_date, delivery_date, pvz_num, client_fio, pickup_code, status) FROM 'tables/zakaz_import.csv' WITH (FORMAT csv, DELIMITER ';', HEADER true);
 
 INSERT INTO orders (
     id_order,
