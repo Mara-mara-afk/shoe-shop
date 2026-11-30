@@ -18,3 +18,6 @@ config.ini
 
 # Локальные резервные копии PostgreSQL
 /backups/
+
+# Архив комплекта поставки
+/ShoeStore-release.zip

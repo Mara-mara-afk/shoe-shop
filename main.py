@@ -1,18 +1,46 @@
 import sys
-import os
 import uuid
 import datetime
 import configparser
+from pathlib import Path
 
 from PyQt6 import QtWidgets, uic, QtCore
 from PyQt6.QtGui import QIcon, QPixmap, QFont
 import psycopg  # psycopg3, pip install psycopg[binary]
 
 
+BUNDLE_DIR = Path(__file__).resolve().parent
+APP_DIR = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else BUNDLE_DIR
+DEFAULT_PHOTO = BUNDLE_DIR / "pics" / "picture.png"
+WINDOW_ICON = BUNDLE_DIR / "pics" / "Icon.ico"
+
+
+def product_photo_path(photo: str | None) -> Path:
+    if not photo:
+        return DEFAULT_PHOTO
+    path = Path(photo.replace("\\", "/"))
+    external = APP_DIR / path
+    if external.is_file() or path.is_absolute():
+        return external
+    return BUNDLE_DIR / path
+
+
+def remove_local_photo(photo: str | None) -> None:
+    if photo:
+        path = (APP_DIR / photo.replace("\\", "/")).resolve()
+        if path.is_relative_to((APP_DIR / "pics").resolve()):
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
 # ---------- НАСТРОЙКИ БАЗЫ ДАННЫХ ----------
 def get_connection():
-    config = configparser.ConfigParser()
-    config.read("config.ini", encoding="utf-8")
+    config = configparser.ConfigParser(interpolation=None)
+    config_path = APP_DIR / "config.ini"
+    with config_path.open(encoding="utf-8") as settings:
+        config.read_file(settings)
     db = config["database"]
     return psycopg.connect(
         host=db["host"],
@@ -20,6 +48,7 @@ def get_connection():
         dbname=db["name"],
         user=db["user"],
         password=db["password"],
+        connect_timeout=3,
     )
 
 
@@ -59,9 +88,9 @@ def get_user_by_credentials(login: str, password: str):
 class AuthorizeWindow(QtWidgets.QMainWindow):
     def __init__(self):
         super().__init__()
-        uic.loadUi("ui/authorize.ui", self)
+        uic.loadUi(str(BUNDLE_DIR / "ui/authorize.ui"), self)
         self.setFixedSize(self.size())
-        self.setWindowIcon(QIcon("pics/icon.ico"))
+        self.setWindowIcon(QIcon(str(WINDOW_ICON)))
         self.setWindowTitle("Авторизация")
 
         # Поля логина и пароля
@@ -138,9 +167,9 @@ class AuthorizeWindow(QtWidgets.QMainWindow):
 class ProductsWindow(QtWidgets.QWidget):
     def __init__(self, current_user: dict):
         super().__init__()
-        uic.loadUi("ui/spisokTovarov.ui", self)
+        uic.loadUi(str(BUNDLE_DIR / "ui/spisokTovarov.ui"), self)
         self.setFixedSize(self.size())
-        self.setWindowIcon(QIcon("pics/icon.ico"))
+        self.setWindowIcon(QIcon(str(WINDOW_ICON)))
         self.setWindowTitle("Список доступных товаров")
 
         self.current_user = current_user
@@ -293,7 +322,7 @@ class ProductsWindow(QtWidgets.QWidget):
 
     def update_user_label(self):
         if not hasattr(self, "label_Uzver"):
-            print("ВНИМАНИЕ: нет label_Uzver в spisokTovarov.ui")
+            print("Missing label_Uzver in spisokTovarov.ui")
             return
 
         role = self.current_user.get("role")
@@ -364,13 +393,9 @@ class ProductsWindow(QtWidgets.QWidget):
         picture_label.setFixedSize(300, 200)
         picture_label.setAlignment(QtCore.Qt.AlignmentFlag.AlignCenter)
 
-        photo_path = photo or ""
-        if not photo_path:
-            photo_path = "pics/picture.png"
-
-        pixmap = QPixmap(photo_path)
+        pixmap = QPixmap(str(product_photo_path(photo)))
         if pixmap.isNull():
-            pixmap = QPixmap("pics/picture.png")
+            pixmap = QPixmap(str(DEFAULT_PHOTO))
 
         if not pixmap.isNull():
             pixmap = pixmap.scaled(
@@ -591,7 +616,7 @@ class ProductsWindow(QtWidgets.QWidget):
                 with conn.cursor() as cur:
                     cur.execute(query, params)
                     rows = cur.fetchall()
-                    print("Товаров загружено:", len(rows))
+                    print("Products loaded:", len(rows), flush=True)
         except Exception as e:
             QtWidgets.QMessageBox.critical(self, "Ошибка БД", str(e))
             return
@@ -623,9 +648,9 @@ class ProductsWindow(QtWidgets.QWidget):
 class OrdersWindow(QtWidgets.QWidget):
     def __init__(self, current_user: dict):
         super().__init__()
-        uic.loadUi("ui/spisokZakazov.ui", self)
+        uic.loadUi(str(BUNDLE_DIR / "ui/spisokZakazov.ui"), self)
         self.setFixedSize(self.size())
-        self.setWindowIcon(QIcon("pics/icon.ico"))
+        self.setWindowIcon(QIcon(str(WINDOW_ICON)))
         self.setWindowTitle("Список заказов")
 
         self.current_user = current_user
@@ -662,7 +687,7 @@ class OrdersWindow(QtWidgets.QWidget):
 
     def update_user_label(self):
         if not hasattr(self, "label_Uzver"):
-            print("Нет label_Uzver в spisokZakazov.ui")
+            print("Missing label_Uzver in spisokZakazov.ui")
             return
 
         fio = self.current_user.get("fio", "")
@@ -809,7 +834,7 @@ class OrdersWindow(QtWidgets.QWidget):
                         """
                     )
                     rows = cur.fetchall()
-                    print("Заказов загружено:", len(rows))
+                    print("Orders loaded:", len(rows), flush=True)
         except Exception as e:
             QtWidgets.QMessageBox.critical(self, "Ошибка БД", str(e))
             return
@@ -838,13 +863,11 @@ class OrdersWindow(QtWidgets.QWidget):
 
 # ---------- ОКНО ДОБАВЛЕНИЯ / РЕДАКТИРОВАНИЯ ТОВАРА ----------
 class AddTovarWindow(QtWidgets.QWidget):
-    PLACEHOLDER_PHOTO = "pics/picture.png"
-
     def __init__(self, parent_window, product_article: str | None = None):
         super().__init__()
-        uic.loadUi("ui/addTovar.ui", self)
+        uic.loadUi(str(BUNDLE_DIR / "ui/addTovar.ui"), self)
         self.setFixedSize(self.size())
-        self.setWindowIcon(QIcon("pics/icon.ico"))
+        self.setWindowIcon(QIcon(str(WINDOW_ICON)))
 
         self.parent_window = parent_window
         self.product_article = product_article  # None = добавление, not None = редактирование
@@ -910,14 +933,9 @@ class AddTovarWindow(QtWidgets.QWidget):
         if self.photo_preview is None:
             return
 
-        if self.saved_photo_path and os.path.exists(self.saved_photo_path):
-            path = self.saved_photo_path
-        else:
-            path = self.PLACEHOLDER_PHOTO
-
-        pixmap = QPixmap(path)
+        pixmap = QPixmap(str(product_photo_path(self.saved_photo_path)))
         if pixmap.isNull():
-            pixmap = QPixmap(self.PLACEHOLDER_PHOTO)
+            pixmap = QPixmap(str(DEFAULT_PHOTO))
 
         pixmap = pixmap.scaled(
             300,
@@ -990,24 +1008,16 @@ class AddTovarWindow(QtWidgets.QWidget):
             QtCore.Qt.TransformationMode.SmoothTransformation,
         )
 
-        pics_dir = "pics"
-        os.makedirs(pics_dir, exist_ok=True)
+        ext = Path(file_name).suffix.lower() or ".png"
+        relative_path = Path("pics") / f"prod_{uuid.uuid4().hex}{ext}"
+        new_path = APP_DIR / relative_path
+        try:
+            new_path.parent.mkdir(exist_ok=True)
+            saved = pixmap.save(str(new_path))
+        except OSError:
+            saved = False
 
-        if (
-            self.saved_photo_path
-            and self.saved_photo_path != self.original_photo_path
-            and os.path.exists(self.saved_photo_path)
-        ):
-            try:
-                os.remove(self.saved_photo_path)
-            except OSError:
-                pass
-
-        ext = os.path.splitext(file_name)[1].lower() or ".png"
-        new_name = f"prod_{uuid.uuid4().hex}{ext}"
-        new_path = os.path.join(pics_dir, new_name)
-
-        if not pixmap.save(new_path):
+        if not saved:
             QtWidgets.QMessageBox.critical(
                 self,
                 "Ошибка сохранения",
@@ -1015,19 +1025,14 @@ class AddTovarWindow(QtWidgets.QWidget):
             )
             return
 
-        self.saved_photo_path = new_path.replace("\\", "/")
+        if self.saved_photo_path != self.original_photo_path:
+            remove_local_photo(self.saved_photo_path)
+        self.saved_photo_path = relative_path.as_posix()
         self.update_photo_preview()
 
     def delete_photo(self):
-        if (
-            self.saved_photo_path
-            and self.saved_photo_path != self.original_photo_path
-            and os.path.exists(self.saved_photo_path)
-        ):
-            try:
-                os.remove(self.saved_photo_path)
-            except OSError:
-                pass
+        if self.saved_photo_path != self.original_photo_path:
+            remove_local_photo(self.saved_photo_path)
 
         self.saved_photo_path = None
         self.update_photo_preview()
@@ -1097,14 +1102,7 @@ class AddTovarWindow(QtWidgets.QWidget):
             )
             return
 
-        # удаляем файл фото
-        if photo_path:
-            normalized = photo_path.replace("\\", "/")
-            if os.path.exists(normalized):
-                try:
-                    os.remove(normalized)
-                except OSError:
-                    pass
+        remove_local_photo(photo_path)
 
         QtWidgets.QMessageBox.information(
             self,
@@ -1314,15 +1312,8 @@ class AddTovarWindow(QtWidgets.QWidget):
                             )
                             return
 
-                        if (
-                            self.original_photo_path
-                            and self.original_photo_path != self.saved_photo_path
-                            and os.path.exists(self.original_photo_path)
-                        ):
-                            try:
-                                os.remove(self.original_photo_path)
-                            except OSError:
-                                pass
+                        if self.original_photo_path != self.saved_photo_path:
+                            remove_local_photo(self.original_photo_path)
 
                         self.product_article = article
                         self.original_photo_path = self.saved_photo_path
@@ -1349,15 +1340,8 @@ class AddTovarWindow(QtWidgets.QWidget):
         self.close()
 
     def cancel_and_close(self):
-        if (
-            self.saved_photo_path
-            and self.saved_photo_path != self.original_photo_path
-            and os.path.exists(self.saved_photo_path)
-        ):
-            try:
-                os.remove(self.saved_photo_path)
-            except OSError:
-                pass
+        if self.saved_photo_path != self.original_photo_path:
+            remove_local_photo(self.saved_photo_path)
 
         if self.parent_window is not None:
             self.parent_window.show()
@@ -1449,9 +1433,9 @@ class AddTovarWindow(QtWidgets.QWidget):
 class AddZakazWindow(QtWidgets.QWidget):
     def __init__(self, parent_window, order_id: int | None = None):
         super().__init__()
-        uic.loadUi("ui/addZakaz.ui", self)
+        uic.loadUi(str(BUNDLE_DIR / "ui/addZakaz.ui"), self)
         self.setFixedSize(self.size())
-        self.setWindowIcon(QIcon("pics/icon.ico"))
+        self.setWindowIcon(QIcon(str(WINDOW_ICON)))
 
         self.parent_window = parent_window
         self.order_id = order_id  # None = добавление, not None = редактирование

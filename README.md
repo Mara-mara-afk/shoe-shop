@@ -96,6 +96,19 @@ docker volume ls
 docker network ls
 ```
 
+## Сборка ShoeStore.exe для Windows x64
+
+Откройте PowerShell в корне проекта. Для Windows-сборки используется Windows-интерпретатор Python 3.10 с PyQt6 и PyInstaller.
+
+```powershell
+py -3.10 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-build.txt
+.\.venv\Scripts\python.exe -m PyInstaller --noconfirm --clean ShoeStore.spec
+.\.venv\Scripts\python.exe tools/package_release.py
+```
+
+Готовый каталог `dist/ShoeStore/` содержит `ShoeStore.exe` и `_internal/`. Файл `config.ini` хранится рядом с исполняемым файлом. Для установки из архива следуйте [INSTALL.md](INSTALL.md). Каталог PostgreSQL и порядок работы с Docker описаны выше.
+
 ## Структура репозитория
 - `pics/` — изображения, логотип, иконка
 - `tables/` — таблицы базы данных
